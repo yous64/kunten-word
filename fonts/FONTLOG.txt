@@ -1,0 +1,33 @@
+FONTLOG
+訓点UD明朝 / Kunten UD Mincho
+訓点UDゴシック / Kunten UD Gothic
+
+元の書体 / Based on
+  BIZ UDMincho  Version 1.06   https://github.com/googlefonts/morisawa-biz-ud-mincho
+  BIZ UDGothic  Version 1.051  https://github.com/googlefonts/morisawa-biz-ud-gothic
+  Copyright 2022 The BIZ UDMincho Project Authors / The BIZ UDGothic Project Authors
+  BIZ UDMincho and BIZ UDGothic are trademarks of Morisawa Inc.
+
+ライセンス / License
+  SIL Open Font License, Version 1.1
+  See OFL-BIZUDMincho.txt and OFL-BIZUDGothic.txt.
+
+変更した人 / Modified by
+  yous <youslab64@gmail.com>
+  フォントを変えるプログラムは、yous の指示でAIが作った。
+  The programs that generate the modified fonts were written by an AI under the direction of yous.
+
+変更した点 / Changes
+  - 縦書きの漢文訓読専用にした。漢字の形は元の書体のまま。
+  - ひらがなを読み仮名、カタカナを送り仮名として、親字の脇に小さく置くようにした。
+  - 返り点、句読点、再読文字の左の読み、注番号、設問記号、傍線の字形と置き方を足した。
+  - 位置は、共通テスト国語（令和4〜8年度・本試験）の漢文を測って決めた。
+  - 書体の名前を変え、元のヒント情報（画面で小さい字を整える情報）を除いた。
+  - Turned the fonts into vertical-only fonts for annotated classical Chinese (kanbun kundoku).
+    Kanji outlines are unchanged. Kana, return marks, punctuation, note numbers and side lines
+    are drawn small beside the preceding kanji by glyph substitution. Font names were changed
+    and the original hinting was removed.
+
+履歴 / History
+  1.100  2026-12-23  令和4・5年度も含めて位置を調整。設問記号のローマ数字と「＾」を追加。
+  1.000  2026-12-22  最初の版（公開していない）。
