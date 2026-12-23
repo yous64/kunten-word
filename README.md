@@ -153,7 +153,7 @@
 
 使ってみて、制作を応援してもよいと思ったときは、BOOTHのBOOST（任意の上乗せ）で受け付けます。
 
-- BOOTH：yous64　〔未確定：BOOTHの商品ページのURL。公開時に記入〕
+- BOOTH：https://yous64.booth.pm/items/9491980
 - 支援してもしなくても、中身、更新、問い合わせへの対応は同じです。
 - 支援は、フォントやアドインの代金ではありません。制作全体への応援として受け取ります。
 
@@ -161,8 +161,7 @@
 
 - 作者：yous（GitHub・note・BOOTHのIDは、どれも yous64）
 - 問い合わせ：youslab64@gmail.com
-- GitHub：〔未確定：リポジトリのURL。公開時に記入〕
-- note：〔未確定：紹介記事のURL。公開時に記入〕
+- GitHub：https://github.com/yous64/kunten-word
 
 不具合を知らせるときは、Windowsの版、Wordの版（「ファイル」→「アカウント」に出ます）、打った文字列があると助かります。外に出せない試験問題は送らないでください。
 
