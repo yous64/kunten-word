@@ -8,9 +8,15 @@ FONTLOG
   Copyright 2022 The BIZ UDMincho Project Authors / The BIZ UDGothic Project Authors
   BIZ UDMincho and BIZ UDGothic are trademarks of Morisawa Inc.
 
+補った漢字の元 / Additional kanji from
+  Noto Serif CJK JP  Version 2.003  (訓点UD明朝へ)      © 2017-2024 Adobe (http://www.adobe.com/).
+  Noto Sans CJK JP   Version 2.004  (訓点UDゴシックへ)  © 2014-2021 Adobe (http://www.adobe.com/).
+  https://github.com/notofonts/noto-cjk
+  Noto is a trademark of Google Inc.
+
 ライセンス / License
   SIL Open Font License, Version 1.1
-  See OFL-BIZUDMincho.txt and OFL-BIZUDGothic.txt.
+  See OFL-BIZUDMincho.txt, OFL-BIZUDGothic.txt and OFL-NotoCJK.txt.
 
 変更した人 / Modified by
   yous <youslab64@gmail.com>
@@ -18,16 +24,19 @@ FONTLOG
   The programs that generate the modified fonts were written by an AI under the direction of yous.
 
 変更した点 / Changes
-  - 縦書きの漢文訓読専用にした。漢字の形は元の書体のまま。
+  - 縦書きの漢文訓読専用にした。元の書体にある漢字の形はそのまま。
+  - 元の書体にない漢字3,951字を、Noto CJK JPから補った。大きさを合わせ、線の太さを少し変えて、元の漢字にそろえた。
   - ひらがなを読み仮名、カタカナを送り仮名として、親字の脇に小さく置くようにした。
   - 返り点、句読点、再読文字の左の読み、注番号、設問記号、傍線の字形と置き方を足した。
   - 位置は、共通テスト国語（令和4〜8年度・本試験）の漢文を測って決めた。
   - 書体の名前を変え、元のヒント情報（画面で小さい字を整える情報）を除いた。
   - Turned the fonts into vertical-only fonts for annotated classical Chinese (kanbun kundoku).
-    Kanji outlines are unchanged. Kana, return marks, punctuation, note numbers and side lines
+    Original kanji outlines are unchanged; 3,951 missing kanji were added from Noto CJK JP,
+    scaled and slightly reweighted to match. Kana, return marks, punctuation, note numbers and side lines
     are drawn small beside the preceding kanji by glyph substitution. Font names were changed
     and the original hinting was removed.
 
 履歴 / History
+  1.200  2026-12-24  漢字を3,951字補い、14,106字にした。前からある字の形と、小さい字の位置は変えていない。
   1.100  2026-12-23  令和4・5年度も含めて位置を調整。設問記号のローマ数字と「＾」を追加。
   1.000  2026-12-22  最初の版（公開していない）。

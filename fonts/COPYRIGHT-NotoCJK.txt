@@ -1,0 +1,9 @@
+訓点UD明朝・訓点UDゴシックに補った漢字（3,951字）の元の書体
+Source of the 3,951 additional kanji in Kunten UD Mincho and Kunten UD Gothic
+
+Noto Serif CJK JP  Version 2.003  © 2017-2024 Adobe (http://www.adobe.com/).
+Noto Sans CJK JP   Version 2.004  © 2014-2021 Adobe (http://www.adobe.com/).
+https://github.com/notofonts/noto-cjk
+
+Licensed under the SIL Open Font License, Version 1.1. See OFL-NotoCJK.txt.
+Noto is a trademark of Google Inc.
