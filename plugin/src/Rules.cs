@@ -37,6 +37,17 @@ namespace Kunten
         public int End;       // 付く文字の終わり
     }
 
+    /// <summary>親字1つに付いている仮名を、読みと送りに分けたもの。箱の欄に出し、欄で直した後に書き戻すために使う。</summary>
+    public sealed class KanaPart
+    {
+        public string Yomi = "", Okuri = "";                    // 送りは紙面と同じカタカナ。2列に折る所には「／」が入る
+        public string Problem = "";                             // 欄では直せない形のとき、その理由
+        internal int Main, MainLength;                          // 読みと送りのある範囲（「＾」を含む）。仮名がなければ、入れる位置
+        internal int Late = -1, LateLength;                     // 閉じ括弧の後ろに置いた送り仮名（事』ニ：）の範囲
+        internal string Raise = "", LateRaise = "";             // 仮名の後ろの「＾」
+        internal bool Low;                                      // 下げて置く形（ニ：）
+    }
+
     public static class Rules
     {
         public const char Goufu = '㆐', Colon = '：', Raise = '＾';
@@ -55,7 +66,7 @@ namespace Kunten
         {
             if (i < 0 || i >= t.Length) return 0;
             char c = t[i];
-            if (c >= '㐀' && c <= '鿿' || c >= '豈' && c <= '﫿' || c == '々' || c == '〇' || c == '〻') return 1;
+            if (c >= '㐀' && c <= '鿿' || c >= '\uF900' && c <= '\uFAFF' || c == '々' || c == '〇' || c == '〻') return 1;
             if (c >= '\uD840' && c <= '\uD888' && i + 1 < t.Length && char.IsLowSurrogate(t[i + 1])) return 2;
             return 0;
         }
@@ -292,6 +303,146 @@ namespace Kunten
                 if (attached && y != "" && o != "" && s.IndexOf(Colon) < 0) Add(edits, g, s, Compose(y, o));
             }
             return edits;
+        }
+
+        // ---- 仮名を欄で直す ----
+
+        const char Fold = '／';
+        static bool IsLeft(char c) { return c == '＼' || c == '￥'; }
+        static bool IsKanaPart(char c) { return IsKana(c) || c == Colon || c == Raise || c == Fold || IsLeft(c); }
+        static int KanaCount(string s) { int n = 0; foreach (char c in s) if (IsKana(c)) n++; return n; }
+
+        /// <summary>親字に付いた仮名を読み取る。欄で直せない形なら、Problem に理由を入れる（文字列は変えない）。</summary>
+        public static KanaPart ReadKana(string t, Cluster c)
+        {
+            int slot = c.BodyEnd;
+            while (slot < c.End && IsLabel(t[slot])) slot++;
+            var k = new KanaPart { Main = slot };
+            var main = new List<int[]>();
+            for (int i = c.BodyEnd; i < c.End; i++)
+            {
+                if (!IsKanaPart(t[i])) continue;
+                int s = i, cut = -1;
+                for (; i < c.End && IsKanaPart(t[i]); i++) if (cut < 0 && IsLeft(t[i])) cut = i;
+                // 「＼」から後は再読文字の左の読み。そのまま残すので、中を見るのは崩れた形かどうかだけ
+                if (cut >= 0) for (int j = cut + 1; j < i; j++) if (IsLeft(t[j]) || t[j] == Colon || t[j] == Fold) return Cannot(k, "左の読み（＼）の後に「" + t[j] + "」があります");
+                int e = cut < 0 ? i : cut;
+                if (KanaCount(t.Substring(s, e - s)) > 0) main.Add(new[] { s, e });
+                else if (s == slot) while (k.MainLength < e - s && (t[s + k.MainLength] == Colon || t[s + k.MainLength] == Fold)) k.MainLength++;   // 仮名を消した後に残った印
+            }
+            if (main.Count == 0) return k;
+            if (main.Count > 2) return Cannot(k, "仮名が3か所以上に分かれています");
+            var last = main[main.Count - 1];
+            var a = ReadRun(k, t.Substring(last[0], last[1] - last[0]));
+            if (k.Problem != "") return k;
+            bool late = a.Yomi == "" && AfterClose(t, main.Count == 2 ? main[0][1] : c.BodyEnd, last[0]);
+            if (main.Count == 2 && !late) return Cannot(k, "仮名が2か所に分かれています");
+            k.Okuri = a.Okuri; k.Low = a.Low;
+            if (!late) { k.Yomi = a.Yomi; k.Raise = a.Raise; k.Main = last[0]; k.MainLength = last[1] - last[0]; return k; }
+            k.Late = last[0]; k.LateLength = last[1] - last[0]; k.LateRaise = a.Raise;
+            if (main.Count == 1) return k;
+            var b = ReadRun(k, t.Substring(main[0][0], main[0][1] - main[0][0]));
+            if (k.Problem != "") return k;
+            if (b.Okuri != "") return Cannot(k, "閉じ括弧の前と後ろの両方に、送り仮名があります");
+            k.Yomi = b.Yomi; k.Raise = b.Raise; k.Main = main[0][0]; k.MainLength = main[0][1] - main[0][0];
+            return k;
+        }
+        static KanaPart Cannot(KanaPart k, string why) { k.Problem = why; return k; }
+        static bool AfterClose(string t, int from, int to)
+        {
+            for (int i = from; i < to; i++) if (Closes.IndexOf(t[i]) >= 0) return true;
+            return false;
+        }
+
+        /// <summary>仮名の続き1つを、読み・送り・「＾」に分ける。崩れた形なら k に理由を入れる。</summary>
+        static KanaPart ReadRun(KanaPart k, string s)
+        {
+            var a = new KanaPart();
+            string body = s.TrimEnd(Raise);
+            a.Raise = s.Substring(body.Length);
+            if (body.IndexOf(Raise) >= 0) { Cannot(k, "「＾」が仮名の途中にあります"); return a; }
+            body = body.Replace("：：", "／");                                        // フォントは「：：」も「／」とみなす
+            int fold = body.IndexOf(Fold);
+            string first = fold < 0 ? body : body.Substring(0, fold), inner = fold < 0 ? "" : body.Substring(fold + 1), y, o;
+            if (inner.IndexOf(Fold) >= 0) { Cannot(k, "2列に折る「／」が2つ以上あります"); return a; }
+            if (inner.IndexOf(Colon) >= 0) { Cannot(k, "2列に折る「／」の後に「：」があります"); return a; }
+            if (fold < 0 && first.Length > 1 && first.IndexOf(Colon) == first.Length - 1)   // 「ニ：」は下げて置く送り仮名。「ひそ：」は送りをまだ打っていない形
+            {
+                first = first.Substring(0, first.Length - 1);
+                Split(first, out y, out o);
+                a.Low = y == "" && o != "";
+            }
+            else Split(first, out y, out o);
+            foreach (char c in y) if (IsKata(c)) { Cannot(k, "「：」の前にカタカナがあります"); return a; }
+            a.Yomi = y;
+            a.Okuri = ToKata(o) + (inner == "" ? "" : Fold + ToKata(inner));
+            return a;
+        }
+
+        /// <summary>
+        /// 欄に打った字を整える（読みはひらがな、送りはカタカナ、半角は全角、空白は取る）。入れられないものがあれば、理由を返す。
+        /// </summary>
+        public static string CleanKana(ref string y, ref string o)
+        {
+            y = ToHira(Tidy(y)); o = ToKata(Tidy(o));
+            for (int n = 0; n < 2; n++)
+                for (int i = 0; i < (n == 0 ? y : o).Length; i++)
+                {
+                    string s = n == 0 ? y : o; char c = s[i];
+                    if (c == Colon) return "「：」は自動で入ります。打たないでください。";
+                    if (c == Fold && n == 1) continue;
+                    if (c == Fold || IsLeft(c) || c == Raise) return "「" + c + "」は、この欄では使えません。";
+                    if (!IsKana(c)) return "「" + (char.IsHighSurrogate(c) && i + 1 < s.Length ? s.Substring(i, 2) : c.ToString()) + "」は仮名ではありません。";
+                }
+            for (int i = 0; i < y.Length; i++)
+            {
+                if (IsKata(y[i])) return "「" + y[i] + "」は読み仮名に使えません。";
+                if (y[i] == 'ー' && i + 1 < y.Length) return "読みの途中の「ー」は使えません（後の字がカタカナで出るため）。";
+            }
+            int f = o.IndexOf(Fold);
+            if (f < 0) return "";
+            if (o.IndexOf(Fold, f + 1) >= 0) return "2列に折る「／」は1つだけです。";
+            if (f == o.Length - 1) { o = o.Substring(0, f); return ""; }                      // 折った後の字がない
+            if (y == "" && f == 0) { o = o.Substring(1); return ""; }                         // 折る前の字がない
+            return y.Length + f > 6 || o.Length - f - 1 > 6 ? "2列に折るときは、1列に6字までです。" : "";
+        }
+        static string Tidy(string s)
+        {
+            var b = new StringBuilder();
+            foreach (char c in (s ?? "").Normalize(NormalizationForm.FormKC)) if (!char.IsWhiteSpace(c)) b.Append(c == '/' ? Fold : c == ':' ? Colon : c == '\\' ? '＼' : c == '^' ? Raise : c);
+            return b.ToString();
+        }
+
+        static string Join(string y, string o)
+        {
+            int f = o.IndexOf(Fold);
+            if (f < 0) return Compose(y, o);
+            string inner = o.Substring(f + 1);
+            return Compose(y, o.Substring(0, f)) + Fold + (y == "" ? ToKata(inner) : ToHira(inner));
+        }
+
+        /// <summary>
+        /// 親字の仮名を、読み y・送り o にする（CleanKana を通したもの）。仮名のある所だけを変え、
+        /// 設問記号・左の読み・注番号・返り点・句読点・括弧・線には触れない。「＾」は、仮名が残る間は残す。変える所がなければ空。
+        /// </summary>
+        public static List<Edit> WriteKana(string t, Cluster c, string y, string o)
+        {
+            var edits = new List<Edit>();
+            var k = ReadKana(t, c);
+            if (k.Problem != "" || y == k.Yomi && o == k.Okuri) return edits;
+            string okuri = o != "" && k.Low && (y == "" || k.Late >= 0) && o.IndexOf(Fold) < 0 ? ToKata(o) + Colon : null;      // 下げて置く形のまま
+            if (k.Late >= 0)
+            {
+                if (y != k.Yomi) Replace(edits, t, k.Main, k.MainLength, y == "" ? "" : y + k.Raise);
+                if (o != k.Okuri) Replace(edits, t, k.Late, k.LateLength, o == "" ? "" : (okuri ?? Join("", o)) + k.LateRaise);
+            }
+            else Replace(edits, t, k.Main, k.MainLength, y + o == "" ? "" : (okuri ?? Join(y, o)) + k.Raise);
+            return edits;
+        }
+        static void Replace(List<Edit> edits, string t, int start, int length, string after)
+        {
+            var e = Difference(t.Substring(start, length), after);
+            if (e.Length > 0 || e.Text != "") edits.Add(new Edit(start + e.Start, e.Length, e.Text));
         }
 
         // ---- 改行 ----

@@ -273,7 +273,7 @@ namespace Kunten
                 var c = Rules.Find(text.Text, text.SelectionStart);
                 if (c == null) { System.Media.SystemSounds.Beep.Play(); return true; }
                 var at = text.PointToScreen(text.GetPositionFromCharIndex(Math.Max(0, text.SelectionStart - 1)));
-                var box = new Box(Kaeri);
+                var box = new Box(Kaeri, null);
                 box.Popup(Handle, new Point(at.X + 160, at.Y + 60), Rectangle.Empty, Rules.Expected(text.Text, c.Start), true);
                 return true;
             }

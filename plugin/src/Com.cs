@@ -57,6 +57,16 @@ namespace Kunten
         [DllImport("kernel32.dll")] public static extern int GetCurrentThreadId();
         [DllImport("user32.dll")] public static extern short GetKeyState(int vk);
         [DllImport("user32.dll")] public static extern int MapVirtualKey(int code, int type);
+        [StructLayout(LayoutKind.Sequential)] public struct Message { public IntPtr Window; public int Id; public IntPtr W, L; public int Time; public Point At; public int Extra; }
+        [DllImport("user32.dll")] public static extern int GetMessageW(out Message m, IntPtr h, int from, int to);
+        [DllImport("user32.dll")] public static extern bool TranslateMessage(ref Message m);
+        [DllImport("user32.dll")] public static extern IntPtr DispatchMessageW(ref Message m);
+        [DllImport("user32.dll")] public static extern void PostQuitMessage(int code);
+        [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr h, int m, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+        [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int i, int v);
+        [DllImport("user32.dll")] public static extern IntPtr GetActiveWindow();
+        [DllImport("user32.dll")] public static extern IntPtr SetActiveWindow(IntPtr h);
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
         [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid);

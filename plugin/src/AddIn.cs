@@ -29,6 +29,8 @@ namespace Kunten
         bool pressed, clicked;                                   // 文章の上で左ボタンを押した／押した所でそのまま離した
         Point pressedAt;
         int target = -1;                                         // 候補を選んだとき、返り点を付ける字（−1なら今のカーソルの字）
+        Spot spot;                                               // 仮名の欄が指している字
+        Action pending;                                          // 欄を離れたときに、まだ文書へ入れていない仮名
         int keyCount;
 
         // ---- 接続 ----
@@ -37,9 +39,9 @@ namespace Kunten
             app = application; ops = new WordOps(application);
             try { addIn.GetType().InvokeMember("Object", System.Reflection.BindingFlags.SetProperty, null, addIn, new object[] { this }); } catch { }
             poster = new Control(); poster.CreateControl(); var force = poster.Handle;
-            box = new Box(Choose);
+            box = new Box(Choose, Give);
             settle = new System.Threading.Timer(x => { try { poster.BeginInvoke((Action)Settled); } catch (InvalidOperationException) { } }, null, -1, -1);
-            events = new WordEvents { SelectionChanged = Moved, Deactivated = () => { if (!box.KeyMode) box.Dismiss("Wordの窓が変わった"); } };
+            events = new WordEvents { SelectionChanged = Moved, Deactivated = () => { if (!box.KeyMode && !box.Editing) box.Dismiss("Wordの窓が変わった"); } };
             var id = typeof(IWordEvents).GUID;
             ((IConnectionPointContainer)application).FindConnectionPoint(ref id, out point);
             point.Advise(events, out cookie);
@@ -75,6 +77,8 @@ namespace Kunten
                     case "返り点": return argument == "㆐" ? ops.Goufu() : ops.Kaeri(argument ?? "");
                     case "送り仮名": return ops.Kana(true);
                     case "読み仮名": return ops.Kana(false);
+                    case "仮名": { var v = (argument + "|").Split('|'); return ops.SetKana(null, v[0], v[1], true); }       // 「読み|送り」。空なら消す
+                    case "仮名を見る": { string x; Rectangle r; int c; Spot s; return !ops.CaretInfo(null, out x, out r, out c, out s) ? "なし" : s.Kana.Problem != "" ? "直せない： " + s.Kana.Problem : s.Kana.Yomi + "|" + s.Kana.Okuri; }
                     case "記号": return ops.Symbol(argument);
                     case "傍線": return ops.Line();
                     case "書式": return ops.FormatSelection(argument);
@@ -97,8 +101,8 @@ namespace Kunten
                     case "キー": return Pressed(0, Convert.ToInt32(argument, 16), 1) ? "使った" : "Wordに渡した";      // 確認用。キーを押したのと同じ処理をする
                     case "クリック": return Click(argument);                                                          // 確認用。マウスで押して離したのと同じ処理をする
                     case "箱で選ぶ": if (!box.Visible) return "箱が出ていない"; box.Dismiss(); Choose(argument); return "";
-                    case "字の位置": { string x; Rectangle r; int c; return ops.CaretInfo(null, out x, out r, out c) ? r.Left + "," + r.Top + "," + r.Width + "," + r.Height : "なし"; }
-                    case "状態": return "リボン=" + (ribbon != null) + " 訓点の中=" + inKunten + " 候補=" + (box.Visible ? box.KeyMode ? "キー" : "クリック" : "なし") + " 置き場所=" + box.Bounds + " 表示=" + face + "/" + sizeText + "/" + pitchText + " フック=" + (keyHook != IntPtr.Zero && mouseHook != IntPtr.Zero) + " キー=" + keyCount + " 閉じた理由=" + box.Trace;
+                    case "字の位置": { string x; Rectangle r; int c; Spot s; return ops.CaretInfo(null, out x, out r, out c, out s) ? r.Left + "," + r.Top + "," + r.Width + "," + r.Height : "なし"; }
+                    case "状態": return "リボン=" + (ribbon != null) + " 訓点の中=" + inKunten + " 候補=" + (box.Visible ? box.Editing ? "仮名" : box.KeyMode ? "キー" : "クリック" : "なし") + " 置き場所=" + box.Bounds + " 表示=" + face + "/" + sizeText + "/" + pitchText + " フック=" + (keyHook != IntPtr.Zero && mouseHook != IntPtr.Zero) + " キー=" + keyCount + " 位置不明=" + WordOps.Unknown + " 閉じた理由=" + box.Trace;
                     default: return "知らない命令です： " + command;
                 }
             }
@@ -237,6 +241,7 @@ namespace Kunten
 
         void Safely(Action work)
         {
+            if (!modal) Flush();
             bool outer = modal;
             modal = true;
             try { work(); }
@@ -266,7 +271,9 @@ namespace Kunten
         {
             if (Control.MouseButtons != MouseButtons.None) { Wait(false); return; }      // 押している間は待つ
             bool click = clicked;
+            if (pending != null && modal) { clicked = click; Wait(false); return; }      // 別の画面が開いている間は待つ
             clicked = false;
+            Settle();
             Follow(click);
         }
 
@@ -279,8 +286,8 @@ namespace Kunten
                 dynamic sel = app.Selection;
                 inKunten = WordOps.IsKunten((string)sel.Font.NameFarEast);
                 Refresh();
-                if (!click) { if (!box.KeyMode) box.Dismiss("カーソルが動いた"); return; }
-                if (!boxOn || !inKunten || Native.Composing() || !ops.CaretInfo(pressedAt, out expected, out place, out target)) { box.Dismiss("訓点の文字の上ではない"); return; }
+                if (!click) { if (!box.KeyMode && !box.Editing) box.Dismiss("カーソルが動いた"); return; }
+                if (!boxOn || !inKunten || Native.Composing() || !ops.CaretInfo(pressedAt, out expected, out place, out target, out spot)) { box.Dismiss("訓点の文字の上ではない"); return; }
                 Open(expected, place, pressedAt, false);
             }
             catch (Exception e) { box.Trace = e.GetType().Name + " " + e.Message; }      // 候補が出ないだけにして、入力は止めない
@@ -288,7 +295,7 @@ namespace Kunten
 
         void Open(string expected, Rectangle place, Point at, bool keys)
         {
-            box.Popup((IntPtr)(int)app.ActiveWindow.Hwnd, place.IsEmpty ? at : new Point(place.Left, place.Top), place, expected, keys);
+            box.Popup((IntPtr)(int)app.ActiveWindow.Hwnd, place.IsEmpty ? at : new Point(place.Left, place.Top), place, expected, keys, spot.Kana);
         }
 
         void OpenByKey()
@@ -296,7 +303,7 @@ namespace Kunten
             Safely(() =>
             {
                 string expected; Rectangle place;
-                if (!ops.CaretInfo(null, out expected, out place, out target)) { System.Media.SystemSounds.Beep.Play(); return; }
+                if (!ops.CaretInfo(null, out expected, out place, out target, out spot)) { System.Media.SystemSounds.Beep.Play(); return; }
                 var g = Native.ThreadInfo();
                 var at = new Point(g.CaretRect.L, g.CaretRect.B);
                 if (g.Caret == IntPtr.Zero || !Native.ClientToScreen(g.Caret, ref at)) at = Cursor.Position;
@@ -312,6 +319,35 @@ namespace Kunten
             poster.BeginInvoke((Action)(() => { if (at >= 0) Safely(() => app.Selection.SetRange(at, at)); Do("返り点", mark); inKunten = true; }));
         }
 
+        /// <summary>箱の欄に打った仮名を文書に入れる。ほかの所をクリックして離れたときは、マウスのボタンが上がってから入れる。</summary>
+        void Give(string yomi, string okuri, bool decided)
+        {
+            var at = spot;
+            pending = () =>
+            {
+                Safely(() =>
+                {
+                    bool full = ops.Overflows();
+                    string m = ops.SetKana(at, yomi, okuri, decided);
+                    if (m != "") app.StatusBar = m;
+                    if (!full) OfferWiden();
+                });
+                Refresh();
+            };
+            if (decided) poster.BeginInvoke((Action)Flush); else Wait(false);
+        }
+        void Flush()
+        {
+            box.Release();                                  // 欄に打っている途中でリボンのボタンなどを押したとき
+            Settle();
+        }
+        void Settle()
+        {
+            var p = pending;
+            pending = null;
+            if (p != null) p();
+        }
+
         // ---- キーとマウス ----
 
         IntPtr OnKey(int code, IntPtr w, IntPtr l)
@@ -325,6 +361,7 @@ namespace Kunten
         {
             bool down = (l & 0x80000000L) == 0;
             keyCount++;
+            if (box.Editing) return false;                // 仮名の欄に打っている
             if (vk == 0xE5) vk = Native.MapVirtualKey((int)(l >> 16) & 0xFF, 1);      // 日本語入力が先に受けたキーを、元のキーに戻す
             if (box.KeyMode)
             {
@@ -345,7 +382,7 @@ namespace Kunten
             try
             {
                 int m = (int)w;
-                if (code >= 0 && (m == 0x20A || m == 0x20E) && box.Visible) box.Dismiss();      // 画面を送ったら閉じる
+                if (code >= 0 && (m == 0x20A || m == 0x20E) && box.Visible && !box.Editing) box.Dismiss();      // 画面を送ったら閉じる
                 if (code == 0 && (m == 0x201 || m == 0x202 || m == 0x203))
                 {
                     var i = (Native.MouseInfo)Marshal.PtrToStructure(l, typeof(Native.MouseInfo));
@@ -542,7 +579,7 @@ namespace Kunten
                     Kaeri("㆔", "三点", false), Kaeri("㆕", "四点", false), Kaeri("㆒㆑", "一レ点", false),
                     Kaeri("㆖", "上点", false), Kaeri("㆗", "中点", false), Kaeri("㆘", "下点", false),
                     more.ToString(), Kaeri("㆐", "合符", false), Kaeri("", "点を消す", false),
-                    "<toggleButton id=\"kBox\" label=\"クリックで候補\" getPressed=\"GetBox\" onAction=\"OnBox\" screentip=\"クリックで候補を出す\" supertip=\"訓点の文字をクリックしたときだけ、返り点の候補が半透明の箱で出ます。入力やカーソルの移動では出ません。印刷にも出ません。\"/>",
+                    "<toggleButton id=\"kBox\" label=\"クリックで候補\" getPressed=\"GetBox\" onAction=\"OnBox\" screentip=\"クリックで候補を出す\" supertip=\"訓点の文字をクリックしたときだけ、返り点の候補と、読み仮名・送り仮名の欄が半透明の箱で出ます。入力やカーソルの移動では出ません。印刷にも出ません。\"/>",
                     Button("kKeys", "キーで選ぶ (F2)", "text|F2", "OnKeyBox", false, "キーで選ぶ（F2）", "訓点の文字の中でF2を押すと候補が出て、青い文字のキー1つで選べます。"))
                 + Group("gKana", "仮名と記号",
                     Button("nOkuri", "送り仮名 (F3)", "kana|送り|送り仮名", "OnCommand", true, "送り仮名にする（F3）", "ひらがなで打った直後に押すとカタカナになります。続けて押すと、読みと送りの区切りが1字ずつ動きます。範囲を選んで押すと、まとめて変わります。"),

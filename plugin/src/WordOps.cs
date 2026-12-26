@@ -43,6 +43,14 @@ namespace Kunten
         public string Name { get { return Shape != null ? "テキストボックス" : "表のマス"; } }
     }
 
+    /// <summary>箱を出した漢字の控え。箱を出した後にカーソルが動いても、この字の仮名を直す。</summary>
+    public sealed class Spot
+    {
+        public dynamic Range;                // 親字と、それに付く字
+        public string Text;
+        public KanaPart Kana;
+    }
+
     public sealed class WordOps
     {
         public const string Mincho = "訓点UD明朝", Gothic = "訓点UDゴシック";
@@ -148,6 +156,58 @@ namespace Kunten
                 if (range) App.Selection.SetRange(p.Start + p.SelStart, p.Start + p.SelEnd + grow);
                 else { int at = p.Start + edits[0].Caret(p.SelEnd); App.Selection.SetRange(at, at); }
                 return "";
+            });
+        }
+
+        /// <summary>
+        /// 仮名を読み取る。変更履歴で消した字は、文書の文字列には残っていて今の仮名と区別できないので、直せない形として扱う。
+        /// </summary>
+        static KanaPart ReadKana(Para p, Cluster c)
+        {
+            var k = Rules.ReadKana(p.Text, c);
+            if (k.Problem != "") return k;
+            foreach (dynamic v in p.Part(c.Start, c.End).Revisions) if ((int)v.Type == 2) { k.Problem = "変更履歴に、消した字が残っています"; break; }
+            return k;
+        }
+
+        /// <summary>
+        /// 1字の仮名を、読み y・送り o に付け替える（空なら消す）。返り点や句読点などには触れない。
+        /// spot がなければカーソルのそばの字。here なら、カーソルを直した所の後ろへ移す。
+        /// </summary>
+        public string SetKana(Spot spot, string y, string o, bool here)
+        {
+            string bad = Rules.CleanKana(ref y, ref o);
+            if (bad != "") throw new KuntenException(bad + "\n仮名は変えていません。");
+            Para p; Cluster c;
+            if (spot == null) p = Target(out c);
+            else
+            {
+                string now;
+                try { now = (string)spot.Range.Text ?? ""; } catch (System.Runtime.InteropServices.COMException) { now = ""; }
+                if (now != spot.Text) throw new KuntenException("箱を出した後に文章が変わったので、仮名は変えていません。\nもう一度、漢字をクリックしてください。");
+                dynamic pr = spot.Range.Paragraphs[1].Range;
+                p = new Para { Range = pr, Text = (string)pr.Text ?? "", Start = (int)pr.Start };
+                c = Rules.Scan(p.Text, (int)spot.Range.Start - p.Start);
+            }
+            Check(p, c.Start, c.End - c.Start);
+            var k = ReadKana(p, c);
+            if (k.Problem != "") throw new KuntenException(k.Problem + "。\nこの形は箱の欄では直せないので、変えていません。文字で直してください。");
+            var edits = Rules.WriteKana(p.Text, c, y, o);
+            if (edits.Count == 0) return "";
+            string after = Edit.Apply(p.Text, edits);
+            return Undoable("仮名", () =>
+            {
+                Apply(p, edits);
+                if (here)
+                {
+                    int at = p.Start, last = -1;
+                    foreach (var e in edits) { at += e.Text.Length - e.Length; last = Math.Max(last, e.Start + e.Length); }
+                    App.Selection.SetRange(at + last, at + last);
+                }
+                var n = Rules.Scan(after, c.Start);
+                if (!Rules.CanSplit(after, n)) return "";
+                p.Range.Document.Repaginate();
+                return Apart(p.Part(n.Start, n.Start), p.Part(n.End - 1, n.End - 1)) ? "仮名などの終わりが次の列に分かれました。「点検」で直せます。" : "";
             });
         }
 
@@ -757,7 +817,16 @@ namespace Kunten
         // ---- 列の割れ ----
 
         /// <summary>用紙の上での横の位置。縦書きなので、これが列を表す。</summary>
-        static double Cross(dynamic r) { return Convert.ToDouble(r.Information[5]); }
+        static double Cross(dynamic r)
+        {
+            // 初めて聞いた所では、割り付けが済んでいても −1（不明）が返ることがある。すぐ聞き直すと正しい値になる
+            for (int i = 0; i < 8; i++) { double x = Convert.ToDouble(r.Information[5]); if (x != -1) return x; }
+            Unknown++;
+            return double.NaN;
+        }
+        public static int Unknown;           // 何度聞いても位置がわからなかった回数（確認用）
+        /// <summary>2つの字が別の列にあるか。位置がわからなければ、割れているとはみなさない（要らない改行を入れないため）。</summary>
+        static bool Apart(dynamic a, dynamic b) { return Math.Abs(Cross(a) - Cross(b)) >= 2; }
 
         /// <summary>
         /// 親字と、それに付く最後の字が別の列に分かれている所を探し、親字の前で改行する。
@@ -778,7 +847,7 @@ namespace Kunten
                     k = c.End - 1;
                     if (!Rules.CanSplit(p.Text, c)) continue;      // 位置の問い合わせは1回10ミリ秒ほどかかるので、割れうる所だけ調べる
                     dynamic a = p.Part(c.Start, c.Start), b = p.Part(c.End - 1, c.End - 1);
-                    if (Math.Abs(Cross(a) - Cross(b)) < 2) continue;
+                    if (!Apart(a, b)) continue;
                     found++;
                     if (report != null) { report.Add(p.Text.Substring(c.Start, c.End - c.Start)); continue; }
                     int at = Rules.BreakPosition(p.Text, c.Start);
@@ -993,17 +1062,18 @@ namespace Kunten
         static bool LastColumn(Para p, Cluster c)
         {
             int end = p.Text.TrimEnd('\r', '\a').Length;
-            return end <= c.End || Math.Abs((double)p.Part(c.End, c.End).Information[5] - (double)p.Part(end, end).Information[5]) < 1;
+            return end <= c.End || !Apart(p.Part(c.End, c.End), p.Part(end, end));
         }
 
         /// <summary>
         /// カーソルの親字と、画面での位置（取れないときは Rectangle.Empty）。
         /// クリックした点 at を渡すと、その点の字を選ぶ。字の上半分を押すとカーソルは前の字の側に入るので、後ろの字も調べる。
         /// 点が字の上にない（余白や、文章の後の空き）なら偽。caret は、選んだ字に返り点を付けるためのカーソルの位置（今のままでよければ−1）。
+        /// spot は、選んだ字の仮名を直すための控え。
         /// </summary>
-        public bool CaretInfo(Point? at, out string expected, out Rectangle place, out int caret)
+        public bool CaretInfo(Point? at, out string expected, out Rectangle place, out int caret, out Spot spot)
         {
-            expected = ""; place = Rectangle.Empty; caret = -1;
+            expected = ""; place = Rectangle.Empty; caret = -1; spot = null;
             dynamic sel = App.Selection;
             if ((int)sel.Type != 1 || !IsKunten((string)sel.Font.NameFarEast)) return false;
             var p = Current();
@@ -1025,6 +1095,7 @@ namespace Kunten
                 }
             }
             expected = Rules.Expected(p.Text, c.Start);
+            spot = new Spot { Range = p.Part(c.Start, c.End), Text = p.Text.Substring(c.Start, c.End - c.Start), Kana = ReadKana(p, c) };
             return true;
         }
     }
